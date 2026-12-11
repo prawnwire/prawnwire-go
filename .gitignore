@@ -1,0 +1,18 @@
+# Test and build output
+*.test
+*.out
+coverage.txt
+coverage.html
+/bin/
+/dist/
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+
+# Local environment
+.env
+.env.*
+go.work
+go.work.sum
