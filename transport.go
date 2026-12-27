@@ -34,6 +34,8 @@ type request struct {
 	query  url.Values
 	body   any // nil means no body and no Content-Type
 	accept string
+	// headers are sent besides the standard ones.
+	headers map[string]string
 }
 
 type response struct {
@@ -98,6 +100,9 @@ func (t *transport) exchange(ctx context.Context, r request) (*response, error) 
 	} else {
 		req.Header.Set("Accept", "application/json")
 	}
+	for name, value := range r.headers {
+		req.Header.Set(name, value)
+	}
 	if r.body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -131,22 +136,31 @@ func (t *transport) failure(ctx, reqCtx context.Context, cause error) *Error {
 	}
 }
 
-// call sends r and decodes a 2xx JSON body into out. A nil out checks only
-// that the body is JSON, for routes whose answer is discarded.
-func (t *transport) call(ctx context.Context, r request, out any) error {
+// callJSON sends r and returns the response when it is a 2xx with a JSON body.
+func (t *transport) callJSON(ctx context.Context, r request) (*response, error) {
 	resp, err := t.exchange(ctx, r)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if resp.status < 200 || resp.status > 299 {
-		return newResponseError(resp.status, resp.body, resp.header.Get("Retry-After"))
+		return nil, newResponseError(resp.status, resp.body, resp.header.Get("Retry-After"))
 	}
 	if !json.Valid(resp.body) {
-		return &Error{
+		return nil, &Error{
 			Status:  resp.status,
 			Code:    CodeInvalidResponse,
 			Message: "The API answered with a body that is not valid JSON.",
 		}
+	}
+	return resp, nil
+}
+
+// call sends r and decodes a 2xx JSON body into out. A nil out checks only
+// that the body is JSON, for routes whose answer is discarded.
+func (t *transport) call(ctx context.Context, r request, out any) error {
+	resp, err := t.callJSON(ctx, r)
+	if err != nil {
+		return err
 	}
 	if out == nil {
 		return nil
@@ -169,6 +183,77 @@ func callInto[T any](ctx context.Context, t *transport, r request) (*T, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// callGeneric is call for the services that take and return JSON objects as maps. A body with "data" and nothing
+// else is that data.
+func callGeneric[T any](ctx context.Context, t *transport, r request) (T, error) {
+	var out T
+	resp, err := t.callJSON(ctx, r)
+	if err != nil {
+		return out, err
+	}
+	raw := json.RawMessage(resp.body)
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(raw, &envelope) == nil && len(envelope) == 1 {
+		if data, ok := envelope["data"]; ok {
+			raw = data
+		}
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, &Error{
+			Status:  resp.status,
+			Code:    CodeInvalidResponse,
+			Message: "The API answered with JSON that does not have the expected shape: " + err.Error(),
+			cause:   err,
+		}
+	}
+	return out, nil
+}
+
+// requiredBody is the body of a call that always sends one: an empty one when params is nil.
+func requiredBody(params map[string]any) any {
+	if params == nil {
+		return wire{}
+	}
+	return params
+}
+
+// optionalBody is the body of a call that sends none when params is nil.
+func optionalBody(params map[string]any) any {
+	if params == nil {
+		return nil
+	}
+	return params
+}
+
+// queryOf turns the query parameters a caller gave into a query string. A nil value is left out.
+func queryOf(query map[string]any) url.Values {
+	q := url.Values{}
+	for name, value := range query {
+		switch v := value.(type) {
+		case nil:
+		case string:
+			q.Set(name, v)
+		default:
+			q.Set(name, fmt.Sprint(v))
+		}
+	}
+	return q
+}
+
+// idempotencyHeader splits the idempotency_key of an event from its body: it travels as a header.
+func idempotencyHeader(params map[string]any) (any, map[string]string) {
+	body := wire{}
+	var headers map[string]string
+	for name, value := range params {
+		if key, ok := value.(string); ok && name == "idempotency_key" {
+			headers = map[string]string{"Idempotency-Key": key}
+			continue
+		}
+		body[name] = value
+	}
+	return body, headers
 }
 
 // download fetches a binary body. A refusal is still the API's JSON error.

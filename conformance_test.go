@@ -137,7 +137,18 @@ func TestConformanceCoversEveryOperation(t *testing.T) {
 	for _, c := range f.Cases {
 		covered[c.Operation]++
 	}
-	known := map[string]bool{"client.construct": true}
+	known := map[string]bool{"client.construct": true, "emails.sendWithTemplate": true, "emails.sendBatchWithTemplates": true}
+	for op := range genericOperations {
+		known[op] = true
+		if covered[op] == 0 {
+			t.Errorf("no case for operation %s", op)
+		}
+	}
+	for _, op := range []string{"emails.sendWithTemplate", "emails.sendBatchWithTemplates"} {
+		if covered[op] == 0 {
+			t.Errorf("no case for operation %s", op)
+		}
+	}
 	for _, op := range contractOperations {
 		known[op] = true
 		if covered[op] == 0 {
@@ -513,7 +524,7 @@ func neutralize(v any) any {
 			switch key {
 			case "messageEvents":
 				key = "events"
-			case "metadata", "fields":
+			case "metadata", "fields", "properties", "templateModel", "testRenderModel", "suggestedTemplateModel", "blocks", "trigger", "config", "scope", "criteria", "rule", "style", "listBlocks", "allBlocks", "goal", "lanes", "steps", "lists", "event", "email":
 				out[key] = child
 				continue
 			}
@@ -738,7 +749,9 @@ func normalizeInput(t *testing.T, op string, raw json.RawMessage) []byte {
 	switch op {
 	case "emails.send":
 		return normalizeDates(t, normalizeMessage(t, raw))
-	case "emails.sendBatch":
+	case "emails.sendWithTemplate":
+		return normalizeDates(t, normalizeMessage(t, raw))
+	case "emails.sendBatch", "emails.sendBatchWithTemplates":
 		messages := decode[[]json.RawMessage](t, m["messages"])
 		for i := range messages {
 			messages[i] = normalizeMessage(t, messages[i])
@@ -818,11 +831,24 @@ func invoke(t *testing.T, ctx context.Context, c *prawnwire.Client, op string, r
 			ContactID string `json:"contactId"`
 		}](t, in).ContactID)
 	case "contacts.addTag":
-		p := decode[struct{ Email, Tag string }](t, in)
+		p := decode[struct{ Email, UserID, Tag string }](t, in)
+		if p.UserID != "" {
+			return c.Contacts.AddTagByUserID(ctx, p.UserID, p.Tag)
+		}
 		return c.Contacts.AddTag(ctx, p.Email, p.Tag)
 	case "contacts.removeTag":
-		p := decode[struct{ Email, Tag string }](t, in)
+		p := decode[struct{ Email, UserID, Tag string }](t, in)
+		if p.UserID != "" {
+			return c.Contacts.RemoveTagByUserID(ctx, p.UserID, p.Tag)
+		}
 		return c.Contacts.RemoveTag(ctx, p.Email, p.Tag)
+
+	case "emails.sendWithTemplate":
+		return c.Emails.SendWithTemplate(ctx, decode[prawnwire.SendWithTemplateParams](t, in))
+	case "emails.sendBatchWithTemplates":
+		return c.Emails.SendBatchWithTemplates(ctx, decode[struct {
+			Messages []prawnwire.SendWithTemplateParams `json:"messages"`
+		}](t, in).Messages)
 
 	case "lists.list":
 		return c.Lists.List(ctx)
@@ -977,6 +1003,9 @@ func invoke(t *testing.T, ctx context.Context, c *prawnwire.Client, op string, r
 			DeliveryID string `json:"deliveryId"`
 		}](t, in)
 		return c.AgentWebhooks.Resend(ctx, p.ID, p.DeliveryID)
+	}
+	if g, ok := genericOperations[op]; ok {
+		return invokeGeneric(t, ctx, c, g, raw)
 	}
 	t.Fatalf("the harness does not know the operation %q", op)
 	return nil, nil

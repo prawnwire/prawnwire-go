@@ -22,9 +22,14 @@ type ContactConsent struct {
 
 // Contact is a newsletter contact.
 type Contact struct {
-	ID    string  `json:"id"`
-	Email string  `json:"email"`
-	Name  *string `json:"name"`
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	// UserID is your own id for the contact, or nil.
+	UserID *string `json:"user_id"`
+	Name   *string `json:"name"`
+	// Language is the contact's language tag, such as "en" or "pt-BR". Nil
+	// when the API sends none.
+	Language *string `json:"language"`
 	// Status is "subscribed", "unsubscribed", "bounced" or "complained".
 	Status string   `json:"status"`
 	Tags   []string `json:"tags"`
@@ -39,10 +44,19 @@ type Contact struct {
 	StatusChangedAt string         `json:"status_changed_at"`
 }
 
-// UpsertContactParams creates or updates a contact, found by Email.
+// UpsertContactParams creates or updates a contact, found by Email or UserID.
 type UpsertContactParams struct {
-	// Email is trimmed and lowercased by the server.
-	Email string `json:"email"`
+	// Email is trimmed and lowercased by the server. A new contact needs one.
+	Email string `json:"email,omitempty"`
+	// UserID is your own id for the contact, unique in the organization. Set
+	// Email, UserID or both.
+	UserID string `json:"userId,omitempty"`
+	// Language is a language tag such as "en" or "pt-BR": not set, a value,
+	// or [Null].
+	Language Optional[string] `json:"language"`
+	// Subscribed false keeps a new contact out of the audience, or
+	// unsubscribes an existing one. Nil leaves it out; use [Bool].
+	Subscribed *bool `json:"subscribed,omitempty"`
 	// Name is not set (left alone), set to a value, or [Null] (cleared).
 	Name Optional[string] `json:"name"`
 	// Fields sets values by field key. A value is a string, a number, or nil to
@@ -58,13 +72,22 @@ type UpsertContactParams struct {
 }
 
 func (p UpsertContactParams) wire() wire {
-	m := wire{"email": p.Email}
+	m := wire{}
+	setString(m, "email", p.Email)
+	setString(m, "user_id", p.UserID)
 	switch {
 	case p.Name.IsNull():
 		m["name"] = nil
 	case p.Name.IsSet():
 		m["name"], _ = p.Name.Value()
 	}
+	switch {
+	case p.Language.IsNull():
+		m["language"] = nil
+	case p.Language.IsSet():
+		m["language"], _ = p.Language.Value()
+	}
+	setPtr(m, "subscribed", p.Subscribed)
 	setSlice(m, "tags", p.Tags)
 	setSlice(m, "lists", p.Lists)
 	if p.Fields != nil {
@@ -100,6 +123,8 @@ type ListContactsParams struct {
 	// Email makes the call an exact lookup that ignores the other filters. It
 	// is a pointer because an empty email is still a lookup.
 	Email *string `json:"email,omitempty"`
+	// UserID is an exact lookup by your own id, like Email.
+	UserID *string `json:"userId,omitempty"`
 	// Limit is 1 to 200. The API defaults to 50.
 	Limit *int `json:"limit,omitempty"`
 	// Offset is 0 to 10000.
@@ -122,6 +147,9 @@ func (s *ContactsService) List(ctx context.Context, params *ListContactsParams) 
 	if params != nil {
 		if params.Email != nil {
 			q.Set("email", *params.Email)
+		}
+		if params.UserID != nil {
+			q.Set("user_id", *params.UserID)
 		}
 		addInt(q, "limit", params.Limit)
 		addInt(q, "offset", params.Offset)
@@ -173,6 +201,18 @@ func (s *ContactsService) AddTag(ctx context.Context, email, tag string) (*Conta
 // for this.
 func (s *ContactsService) RemoveTag(ctx context.Context, email, tag string) (*Contact, error) {
 	return s.one(ctx, request{method: http.MethodPost, path: "/contacts/tags/remove", body: wire{"email": email, "tag": tag}})
+}
+
+// AddTagByUserID adds a tag to the contact with this user id, like
+// [ContactsService.AddTag].
+func (s *ContactsService) AddTagByUserID(ctx context.Context, userID, tag string) (*Contact, error) {
+	return s.one(ctx, request{method: http.MethodPost, path: "/contacts/tags", body: wire{"user_id": userID, "tag": tag}})
+}
+
+// RemoveTagByUserID removes a tag from the contact with this user id, like
+// [ContactsService.RemoveTag].
+func (s *ContactsService) RemoveTagByUserID(ctx context.Context, userID, tag string) (*Contact, error) {
+	return s.one(ctx, request{method: http.MethodPost, path: "/contacts/tags/remove", body: wire{"user_id": userID, "tag": tag}})
 }
 
 func (s *ContactsService) one(ctx context.Context, r request) (*Contact, error) {
