@@ -81,37 +81,44 @@ type SendEmailParams struct {
 	MessageStream string `json:"messageStream,omitempty"`
 }
 
+// addEnvelope writes what every message has: the sender, the recipients joined with ", ", the headers in order and the attachments.
+func addEnvelope(m wire, from string, to, cc, bcc, replyTo []string, headers []Header, attachments []Attachment) {
+	m["From"] = from
+	m["To"] = strings.Join(to, ", ")
+	if len(cc) > 0 {
+		m["Cc"] = strings.Join(cc, ", ")
+	}
+	if len(bcc) > 0 {
+		m["Bcc"] = strings.Join(bcc, ", ")
+	}
+	if len(replyTo) > 0 {
+		m["ReplyTo"] = strings.Join(replyTo, ", ")
+	}
+	if len(headers) > 0 {
+		list := make([]wire, len(headers))
+		for i, h := range headers {
+			list[i] = wire{"Name": h.Name, "Value": h.Value}
+		}
+		m["Headers"] = list
+	}
+	if len(attachments) > 0 {
+		list := make([]wire, len(attachments))
+		for i, a := range attachments {
+			list[i] = a.wire()
+		}
+		m["Attachments"] = list
+	}
+}
+
 func (p SendEmailParams) wire() wire {
-	m := wire{"From": p.From, "To": strings.Join(p.To, ", ")}
-	if len(p.Cc) > 0 {
-		m["Cc"] = strings.Join(p.Cc, ", ")
-	}
-	if len(p.Bcc) > 0 {
-		m["Bcc"] = strings.Join(p.Bcc, ", ")
-	}
-	if len(p.ReplyTo) > 0 {
-		m["ReplyTo"] = strings.Join(p.ReplyTo, ", ")
-	}
+	m := wire{}
+	addEnvelope(m, p.From, p.To, p.Cc, p.Bcc, p.ReplyTo, p.Headers, p.Attachments)
 	setString(m, "Subject", p.Subject)
 	setString(m, "HtmlBody", p.HTML)
 	setString(m, "TextBody", p.Text)
-	if len(p.Headers) > 0 {
-		headers := make([]wire, len(p.Headers))
-		for i, h := range p.Headers {
-			headers[i] = wire{"Name": h.Name, "Value": h.Value}
-		}
-		m["Headers"] = headers
-	}
 	setString(m, "Tag", p.Tag)
 	if p.Metadata != nil {
 		m["Metadata"] = p.Metadata
-	}
-	if len(p.Attachments) > 0 {
-		attachments := make([]wire, len(p.Attachments))
-		for i, a := range p.Attachments {
-			attachments[i] = a.wire()
-		}
-		m["Attachments"] = attachments
 	}
 	setPtr(m, "TrackOpens", p.TrackOpens)
 	setString(m, "MessageStream", p.MessageStream)
@@ -175,6 +182,80 @@ func (s *EmailsService) SendBatch(ctx context.Context, messages []SendEmailParam
 	}
 	var results []SendResult
 	if err := s.t.call(ctx, request{method: http.MethodPost, path: "/email/batch", body: body}, &results); err != nil {
+		return nil, err
+	}
+	out := make([]BatchResult, len(results))
+	for i, r := range results {
+		out[i] = BatchResult{OK: r.ErrorCode == 0, SendResult: r}
+	}
+	return out, nil
+}
+
+// SendWithTemplateParams is one message to send with a template: the fields of
+// [SendEmailParams] without a subject or a body, plus the template and the
+// values it writes.
+type SendWithTemplateParams struct {
+	// From is a sender on one of your verified domains.
+	From string `json:"from"`
+	// To lists the recipients, joined with ", " on the wire.
+	To      []string `json:"to"`
+	Cc      []string `json:"cc,omitempty"`
+	Bcc     []string `json:"bcc,omitempty"`
+	ReplyTo []string `json:"replyTo,omitempty"`
+	// TemplateID is the template's number. Set it or TemplateAlias. Nil
+	// leaves it out; use [Int].
+	TemplateID *int `json:"templateId,omitempty"`
+	// TemplateAlias is the template's alias.
+	TemplateAlias string `json:"templateAlias,omitempty"`
+	// TemplateModel holds the values the template writes. Its keys are yours
+	// and are sent as they are. A value written outside any section is
+	// required: a model without it is refused with code "1120".
+	TemplateModel map[string]any `json:"templateModel"`
+	// Headers are custom headers, sent in the order given.
+	Headers     []Header          `json:"headers,omitempty"`
+	Tag         string            `json:"tag,omitempty"`
+	Metadata    map[string]string `json:"metadata,omitempty"`
+	Attachments []Attachment      `json:"attachments,omitempty"`
+	// MessageStream is "outbound", the only stream templates send on.
+	MessageStream string `json:"messageStream,omitempty"`
+	// InlineCSS is accepted and ignored by the API.
+	InlineCSS *bool `json:"inlineCss,omitempty"`
+	// AddToContacts adds the recipient to your contacts.
+	AddToContacts *bool `json:"addToContacts,omitempty"`
+}
+
+func (p SendWithTemplateParams) wire() wire {
+	m := wire{"TemplateModel": p.TemplateModel}
+	addEnvelope(m, p.From, p.To, p.Cc, p.Bcc, p.ReplyTo, p.Headers, p.Attachments)
+	setPtr(m, "TemplateId", p.TemplateID)
+	setString(m, "TemplateAlias", p.TemplateAlias)
+	setString(m, "Tag", p.Tag)
+	if p.Metadata != nil {
+		m["Metadata"] = p.Metadata
+	}
+	setString(m, "MessageStream", p.MessageStream)
+	setPtr(m, "InlineCss", p.InlineCSS)
+	setPtr(m, "AddToContacts", p.AddToContacts)
+	return m
+}
+
+// SendWithTemplate sends one message with a template. It needs the email:send
+// scope. A model that lacks a value the template needs is an [*Error] with
+// code "1120"; a list of more than 100 items is "1121". Like [EmailsService.Send]
+// it is never retried.
+func (s *EmailsService) SendWithTemplate(ctx context.Context, params SendWithTemplateParams) (*SendResult, error) {
+	return callInto[SendResult](ctx, s.t, request{method: http.MethodPost, path: "/email/withTemplate", body: params.wire()})
+}
+
+// SendBatchWithTemplates sends up to 500 template messages in one request and
+// returns one result per message, in order, like [EmailsService.SendBatch].
+func (s *EmailsService) SendBatchWithTemplates(ctx context.Context, messages []SendWithTemplateParams) ([]BatchResult, error) {
+	list := make([]wire, len(messages))
+	for i, m := range messages {
+		list[i] = m.wire()
+	}
+	var results []SendResult
+	if err := s.t.call(ctx, request{method: http.MethodPost, path: "/email/batchWithTemplates", body: wire{"Messages": list}}, &results); err != nil {
 		return nil, err
 	}
 	out := make([]BatchResult, len(results))

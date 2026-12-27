@@ -11,7 +11,7 @@ import (
 const (
 	// Version is the version of this SDK. It is sent in the User-Agent header
 	// as prawnwire-go/<Version>.
-	Version = "0.1.0"
+	Version = "0.2.0"
 
 	// DefaultBaseURL is the production API, including the /v1 prefix.
 	DefaultBaseURL = "https://api.prawnwire.com/v1"
@@ -52,6 +52,34 @@ type Client struct {
 	AgentMailboxes *AgentMailboxesService
 	// AgentWebhooks manages webhook endpoints for agent mailbox events.
 	AgentWebhooks *AgentWebhooksService
+	// Templates manages your own templates, for sending with [EmailsService.SendWithTemplate]. It needs the templates scope.
+	Templates *TemplatesService
+	// Events records events about your contacts, which start flows and show in their history.
+	Events *EventsService
+	// Segments manages the saved segments of a list.
+	Segments *SegmentsService
+	// Forms manages signup forms.
+	Forms *FormsService
+	// Goals manages the goals a campaign is measured against.
+	Goals *GoalsService
+	// Folders manages the folders for campaigns, flows and components.
+	Folders *FoldersService
+	// Campaigns manages newsletter campaigns.
+	Campaigns *CampaignsService
+	// Flows manages automated flows.
+	Flows *FlowsService
+	// Newsletters renders, checks and tests an email before it goes out.
+	Newsletters *NewslettersService
+	// Themes manages email themes.
+	Themes *ThemesService
+	// Components manages reusable blocks for emails.
+	Components *ComponentsService
+	// Footers manages email footers.
+	Footers *FootersService
+	// Assets manages images for emails.
+	Assets *AssetsService
+	// SendingAddresses lists the addresses a list can send from.
+	SendingAddresses *SendingAddressesService
 
 	t *transport
 }
@@ -117,19 +145,33 @@ func New(apiKey string, opts ...Option) (*Client, error) {
 		httpClient: httpClient,
 	}
 	return &Client{
-		Emails:         &EmailsService{t},
-		Suppressions:   &SuppressionsService{t},
-		Domains:        &DomainsService{t},
-		Members:        &MembersService{t},
-		Plans:          &PlansService{t},
-		Contacts:       &ContactsService{t},
-		Lists:          &ListsService{t},
-		Fields:         &FieldsService{t},
-		Tags:           &TagsService{t},
-		Hooks:          &HooksService{t},
-		AgentMailboxes: newAgentMailboxesService(t),
-		AgentWebhooks:  &AgentWebhooksService{t},
-		t:              t,
+		Emails:           &EmailsService{t},
+		Suppressions:     &SuppressionsService{t},
+		Domains:          &DomainsService{t},
+		Members:          &MembersService{t},
+		Plans:            &PlansService{t},
+		Contacts:         &ContactsService{t},
+		Lists:            &ListsService{t},
+		Fields:           &FieldsService{t},
+		Tags:             &TagsService{t},
+		Hooks:            &HooksService{t},
+		AgentMailboxes:   newAgentMailboxesService(t),
+		AgentWebhooks:    &AgentWebhooksService{t},
+		Templates:        &TemplatesService{t},
+		Events:           &EventsService{t},
+		Segments:         &SegmentsService{t},
+		Forms:            &FormsService{t},
+		Goals:            &GoalsService{t},
+		Folders:          &FoldersService{t},
+		Campaigns:        &CampaignsService{t},
+		Flows:            &FlowsService{t},
+		Newsletters:      &NewslettersService{t},
+		Themes:           &ThemesService{t},
+		Components:       &ComponentsService{t},
+		Footers:          &FootersService{t},
+		Assets:           &AssetsService{t},
+		SendingAddresses: &SendingAddressesService{t},
+		t:                t,
 	}, nil
 }
 

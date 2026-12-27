@@ -6,6 +6,20 @@ All notable changes to this module are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+Every change is additive, except that a `Contact` now has `UserID` and `Language`. The conformance suite is now 267 cases.
+
+### Added
+
+- Sending with templates: `Emails.SendWithTemplate` and `Emails.SendBatchWithTemplates`, with `SendWithTemplateParams`.
+- `Templates.List`, `Create`, `Get`, `Edit`, `Delete`, `Stats` and `Validate`.
+- `Events`, `Segments`, `Forms`, `Goals`, `Folders`, `Campaigns`, `Flows`, `Newsletters`, `Themes`, `Footers`, `Components`, `Assets` and
+  `SendingAddresses` services, `Lists.Get`, `Create`, `Update`, `Delete` and `SetFooter`, `Fields.Create` and `Delete`, `Contacts.Batch`,
+  `Delete`, `Suppression` and `SuppressionRemove`, and `Suppressions.Settings` and `UpdateSettings`.
+- Contacts are found by user id: `UpsertContactParams.UserID`, `Language` and `Subscribed`, `ListContactsParams.UserID`,
+  `Contacts.AddTagByUserID` and `RemoveTagByUserID`.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

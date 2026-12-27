@@ -110,6 +110,34 @@ for i, result := range results {
 }
 ```
 
+## Send with a template
+
+Write a template once, then send it with the values for each message.
+
+```go
+_, err = client.Templates.Create(ctx, map[string]any{
+	"Name":     "Receipt",
+	"Alias":    "receipt",
+	"Subject":  "Receipt {{receipt_id}}",
+	"HtmlBody": "<p>Hi {{name}}, thanks for your order.</p>",
+})
+
+sent, err := client.Emails.SendWithTemplate(ctx, prawnwire.SendWithTemplateParams{
+	From:          "Northwind <billing@example.com>",
+	To:            []string{"ada@example.com"},
+	TemplateAlias: "receipt", // or TemplateID: prawnwire.Int(7)
+	TemplateModel: map[string]any{"name": "Ada", "receipt_id": "R-7"},
+})
+```
+
+`SendWithTemplateParams` takes the fields of `SendEmailParams` except `Subject`, `HTML` and `Text`, plus `TemplateID` or
+`TemplateAlias` and `TemplateModel`. The keys of `TemplateModel` are yours and are sent as they are. A value the template writes
+outside any section is required: leave it out and the call returns an `*Error` with code `"1120"`. `Emails.SendBatchWithTemplates`
+sends up to 500 and returns one result per message, like `SendBatch`.
+
+The template routes are Postmark style, so `Templates.List`, `Get`, `Edit`, `Delete`, `Stats` and `Validate` take and return maps with
+PascalCase keys (`TemplateId`, `HtmlBody`). They need the `templates` scope.
+
 ## Other methods
 
 | Call | Does | Key scope |
@@ -130,6 +158,36 @@ for i, result := range results {
 The Newsletters calls need an organization with Newsletters turned on. Results use Go names (`MessageID`,
 `SubmittedAt`, `TotalCount`) and keep timestamps as the ISO 8601 strings the API sends. A value the API sends
 as `null` is a nil pointer.
+
+## Events, audiences and campaigns
+
+The rest of the Newsletters API has one service each. A call takes its body or query as a `map[string]any` and returns a map (or a slice
+of maps) with the names the API uses, such as `user_id` and `created_at`, with a lone `data` unwrapped. Documents you write (`blocks`, `steps`,
+`criteria`, `fields`, `properties`) are never touched. A contact is also found by `UserID`.
+
+| Service | Methods |
+|---|---|
+| `Events` | `Send`, `Batch`, `Names`, `Declare` |
+| `Contacts` | `Batch`, `Delete`, `Suppression`, `SuppressionRemove`, `AddTagByUserID`, `RemoveTagByUserID` |
+| `Lists`, `Fields` | `Get`, `Create`, `Update`, `Delete`, `SetFooter`; `Fields.Create`, `Fields.Delete` |
+| `Segments`, `Forms`, `Goals` | `List`, `Create`, `Update`, `Delete`; `Segments.Count` |
+| `Folders` | `List`, `Create`, `Rename`, `Delete`, `Move` |
+| `Campaigns` | `List`, `Create`, `Get`, `Update`, `Duplicate`, `Submit`, `Schedule`, `Pause`, `Resume`, `Cancel`, `Report`, `AttachGoal` |
+| `Flows` | `List`, `Create`, `Get`, `Update`, `Duplicate`, `TurnOn`, `TurnOff`, `Pause`, `Resume`, `Stop`, `Backfill`, `Report` |
+| `Newsletters` | `Render`, `Check`, `Test` |
+| `Themes`, `Footers`, `Components`, `Assets` | `List`, `Create`, `Update`, `Delete`, plus `SetDefault`, `Get` and `Upload` where they apply |
+| `SendingAddresses` | `List` |
+| `Suppressions` | `Settings`, `UpdateSettings` |
+
+```go
+_, err = client.Events.Send(ctx, map[string]any{
+	"name":            "plan_upgraded",
+	"user_id":         "usr_42",
+	"properties":      map[string]any{"plan": "pro"},
+	"idempotency_key": "evt-1",
+})
+campaign, err := client.Campaigns.Get(ctx, campaignID)
+```
 
 ## Agent mailboxes
 
